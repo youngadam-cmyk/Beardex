@@ -1,0 +1,711 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16202e">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icons/icon-192.png">
+<title>Card Pokédex</title>
+<style>
+/* Layout: sticky bar over a 1025-slot Pokédex grid; each slot has a + that opens a per-Pokémon panel of every English card. */
+:root {
+  color-scheme: light;
+  --bg: #eef0f4; --surface: #ffffff; --ink: #16202e; --muted: #5d6b7e; --line: #d3d9e2;
+  --accent: #d9362b; --accent-ink: #ffffff; --ok: #1f8a4c; --ok-ink: #ffffff;
+  --font-display: "Trebuchet MS", "Segoe UI", system-ui, sans-serif;
+  --font-body: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+@media (prefers-color-scheme: dark) {
+  :root { color-scheme: dark; --bg: #0f1621; --surface: #18212f; --ink: #e8edf4; --muted: #94a2b5; --line: #2a3648; --accent: #f0584c; --accent-ink: #1a0b09; --ok: #3fbf78; --ok-ink: #07150d; }
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { margin: 0; background: var(--bg); color: var(--ink); font-family: var(--font-body); font-size: 15px; line-height: 1.45; padding: env(safe-area-inset-top, 0px) max(16px, env(safe-area-inset-right, 0px)) calc(48px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px)); }
+body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); background: var(--bg); z-index: 25; }
+.wrap { max-width: 1180px; margin: 0 auto; }
+header.top { padding-top: 24px; display: flex; justify-content: space-between; align-items: flex-end; gap: 16px; flex-wrap: wrap; }
+h1 { font-family: var(--font-display); font-weight: 800; font-size: clamp(28px, 6vw, 42px); letter-spacing: -0.02em; line-height: 1; margin: 0; }
+h1 span { color: var(--accent); }
+.stats { text-align: right; display: grid; gap: 2px; }
+.stats b { font-family: var(--font-display); font-size: 22px; }
+.stats small { font-family: var(--font-mono); font-size: 12px; color: var(--muted); }
+.tools { position: sticky; top: env(safe-area-inset-top, 0px); z-index: 20; background: var(--bg); padding: 14px 0 12px; margin-top: 10px; border-bottom: 1px solid var(--line); display: grid; gap: 10px; }
+.line { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+input, select, button { font: inherit; }
+input[type=search], input[type=text], input[type=number], input[type=password], select { color: var(--ink); background: var(--surface); border: 1px solid var(--line); border-radius: 8px; padding: 9px 12px; min-width: 0; }
+input[type=search] { flex: 1 1 220px; }
+button { cursor: pointer; border-radius: 8px; border: 1px solid var(--line); background: var(--surface); color: var(--ink); padding: 9px 14px; display: inline-flex; align-items: center; gap: 7px; }
+button.primary { background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-weight: 600; }
+button.sm { padding: 6px 11px; font-size: 13px; }
+button:disabled { opacity: .55; cursor: default; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.status { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin: 14px 0 12px; min-height: 18px; }
+.status.err { color: var(--accent); font-family: var(--font-body); font-size: 14px; }
+
+/* Pokédex grid */
+.dexgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(116px, 1fr)); gap: 16px 12px; }
+.cell2 { position: relative; min-width: 0; }
+.slot { all: unset; cursor: pointer; display: grid; gap: 5px; min-width: 0; width: 100%; align-content: start; }
+.slot:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; border-radius: 8px; }
+.sw, .sil { aspect-ratio: 245 / 342; border-radius: 8px; position: relative; display: block; }
+.sw img { width: 100%; height: 100%; object-fit: cover; border-radius: 8px; display: block; box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 6px 14px -8px rgba(0,0,0,.4); }
+.sw img.grey, .imgbtn img.grey { filter: grayscale(1) opacity(.45); }
+.sil { border: 2px dashed var(--line); display: grid; place-items: center; font-family: var(--font-mono); font-size: 20px; color: var(--muted); background: color-mix(in srgb, var(--line) 35%, transparent); overflow: hidden; }
+.sil img.mon { width: 86%; height: auto; aspect-ratio: 1; object-fit: contain; filter: grayscale(1) opacity(.5); display: block; }
+.sil .num { position: absolute; top: 5px; right: 7px; font-size: 11px; line-height: 1; }
+.sil.noimg .num { position: static; font-size: 20px; }
+.badge { position: absolute; bottom: 6px; right: 6px; background: var(--ok); color: var(--ok-ink); font-family: var(--font-mono); font-size: 12px; font-weight: 700; padding: 2px 8px; border-radius: 999px; }
+.badge.added { background: var(--ink); color: var(--bg); }
+.lb { font-size: 12px; text-align: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot.none .lb { color: var(--muted); }
+.slot:hover .sil { border-color: var(--accent); }
+.plus { position: absolute; top: 5px; left: 5px; width: 30px; height: 30px; padding: 0; justify-content: center; border-radius: 50%; background: var(--accent); color: var(--accent-ink); border-color: var(--accent); font-size: 20px; line-height: 1; font-weight: 700; box-shadow: 0 2px 6px rgba(0,0,0,.3); }
+.empty { padding: 56px 0; text-align: center; color: var(--muted); }
+
+/* Overlays */
+.overlay { position: fixed; inset: 0; z-index: 40; background: rgba(8,12,20,.65); display: grid; place-items: center; padding: max(12px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(12px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px)); }
+.overlay.top { z-index: 60; }
+.panel { background: var(--surface); border-radius: 14px; width: min(1060px, 100%); max-height: 100%; height: min(900px, 100%); display: flex; flex-direction: column; overflow: hidden; }
+.panel.narrow { width: min(760px, 100%); height: auto; max-height: 100%; }
+.phead { padding: 16px 18px 10px; display: flex; gap: 12px; align-items: flex-start; justify-content: space-between; border-bottom: 1px solid var(--line); flex-wrap: wrap; }
+.phead h2 { font-family: var(--font-display); margin: 0; font-size: 26px; line-height: 1.1; }
+.phead .sub { color: var(--muted); font-size: 13px; margin-top: 2px; }
+.ptabs { display: flex; gap: 6px; padding: 10px 18px 0; }
+.tab { border-radius: 999px; padding: 6px 14px; }
+.tab[aria-pressed=true] { background: var(--ink); color: var(--bg); border-color: var(--ink); }
+.pfilters { padding: 10px 18px; display: flex; gap: 8px; flex-wrap: wrap; align-items: center; border-bottom: 1px solid var(--line); }
+.pfilters input[type=number] { width: 92px; }
+.pbody { overflow: auto; padding: 14px 18px 22px; flex: 1; }
+.pcount { font-family: var(--font-mono); font-size: 12.5px; color: var(--muted); margin-bottom: 12px; }
+.plist { display: grid; grid-template-columns: repeat(auto-fill, minmax(190px, 1fr)); gap: 20px 14px; }
+.tile { display: grid; gap: 6px; align-content: start; min-width: 0; }
+.imgbtn { all: unset; cursor: zoom-in; display: block; position: relative; border-radius: 8px; aspect-ratio: 245 / 342; background: var(--line); }
+.imgbtn:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.imgbtn img { width: 100%; height: 100%; display: block; border-radius: 8px; object-fit: cover; box-shadow: 0 1px 2px rgba(0,0,0,.2), 0 6px 14px -8px rgba(0,0,0,.4); }
+.tile.added .imgbtn { outline: 2px dashed var(--muted); outline-offset: 2px; }
+.tile.owned .imgbtn { outline: 2px solid var(--ok); outline-offset: 2px; }
+.meta { font-size: 12.5px; display: grid; gap: 1px; }
+.meta .nm { font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.meta .sub { color: var(--muted); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.price { font-size: 13px; display: flex; gap: 6px; align-items: baseline; flex-wrap: wrap; }
+.price b { font-family: var(--font-mono); font-size: 16px; }
+.price small { color: var(--muted); font-size: 11.5px; }
+.price .mk { color: var(--muted); font-size: 11.5px; font-family: var(--font-mono); }
+.acts { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.tick { display: inline-flex; gap: 7px; align-items: center; cursor: pointer; font-size: 13.5px; font-weight: 600; }
+.tick input { width: 20px; height: 20px; accent-color: var(--ok); cursor: pointer; margin: 0; }
+.stepper { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; }
+.stepper button { padding: 2px 9px; }
+.stepper b { font-family: var(--font-mono); min-width: 1.5ch; text-align: center; }
+.lnk { all: unset; cursor: pointer; font-size: 12px; color: var(--muted); text-decoration: underline; }
+.lnk:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+a.ebay { font-size: 12.5px; color: var(--accent); }
+details.sold { font-size: 12.5px; }
+details.sold summary { cursor: pointer; color: var(--muted); }
+.soldrow { display: flex; gap: 6px; margin-top: 6px; }
+.soldrow input { width: 100%; padding: 6px 8px; font-size: 13px; }
+.soldnote { color: var(--muted); font-size: 11.5px; margin-top: 4px; }
+.lbimg { max-height: 94vh; max-width: min(94vw, 560px); border-radius: 12px; display: block; }
+
+/* Scan review */
+.srow { display: grid; grid-template-columns: 72px minmax(0, 1fr) auto; gap: 12px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
+.srow img { width: 72px; aspect-ratio: 245 / 342; object-fit: cover; border-radius: 6px; background: var(--line); }
+.srow select { width: 100%; }
+.srow .det { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.srow .why { font-size: 12px; color: var(--muted); }
+.shot { max-height: 160px; max-width: 100%; border-radius: 8px; margin-bottom: 8px; }
+details.set { margin-top: 28px; background: var(--surface); border: 1px solid var(--line); border-radius: 12px; padding: 12px 16px; }
+details.set summary { cursor: pointer; font-weight: 600; }
+.setgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 12px; }
+.setgrid label { display: grid; gap: 4px; font-size: 12.5px; color: var(--muted); }
+.note { font-size: 12.5px; color: var(--muted); margin-top: 22px; max-width: 80ch; }
+@media (max-width: 560px) { .stats { text-align: left; } .plist { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+@media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header class="top">
+    <h1>Card <span>Pokédex</span></h1>
+    <div class="stats" aria-live="polite">
+      <b id="sValue">£0.00</b>
+      <small id="sLine"></small>
+    </div>
+  </header>
+
+  <div class="tools">
+    <div class="line">
+      <input type="search" id="q" placeholder="Filter by name or number, e.g. Charizard or 6" aria-label="Filter Pokémon" autocomplete="off">
+      <select id="fGen" aria-label="Generation"></select>
+      <select id="fStat" aria-label="Collection status">
+        <option value="">All Pokémon</option>
+        <option value="owned">Owned</option>
+        <option value="added">Added, not owned yet (greyed)</option>
+        <option value="none">Not added</option>
+      </select>
+    </div>
+    <div class="line">
+      <button class="primary" id="scanBtn" type="button">
+        <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        Scan cards
+      </button>
+      <input type="file" id="scanFile" accept="image/*" capture="environment" hidden>
+      <button id="refresh" type="button">Refresh prices</button>
+      <button id="exp" type="button">Export backup</button>
+      <button id="impBtn" type="button">Import backup</button>
+      <input type="file" id="imp" accept="application/json" hidden>
+    </div>
+  </div>
+
+  <div class="status" id="status"></div>
+  <div class="dexgrid" id="grid"></div>
+  <div class="empty" id="empty" hidden></div>
+
+  <details class="set" id="settings">
+    <summary>Settings and keys</summary>
+    <div class="setgrid">
+      <label>Anthropic API key (needed only for Scan cards)<input type="password" id="aiKey" autocomplete="off" placeholder="sk-ant-…"></label>
+      <label>Scan model<input type="text" id="aiModel" autocomplete="off"></label>
+      <label>Pokémon TCG API key (optional, raises rate limits)<input type="password" id="tcgKey" autocomplete="off" placeholder="from dev.pokemontcg.io"></label>
+    </div>
+    <div class="line" style="margin-top:12px"><button id="saveSet" type="button" class="primary sm">Save settings</button><span id="setMsg" style="color:var(--muted);font-size:13px"></span></div>
+  </details>
+
+  <p class="note" id="note"></p>
+</div>
+
+<!-- Per-Pokémon panel -->
+<div class="overlay" id="ov" hidden>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="pName">
+    <div class="phead">
+      <div><h2 id="pName"></h2><div class="sub" id="pSub"></div></div>
+      <button id="pClose" type="button">Close</button>
+    </div>
+    <div class="ptabs">
+      <button class="tab" id="tabAll" type="button" aria-pressed="true">All English cards</button>
+      <button class="tab" id="tabMine" type="button" aria-pressed="false">My cards</button>
+    </div>
+    <div class="pfilters">
+      <select id="pSort" aria-label="Sort">
+        <option value="newest">Sort: Newest first</option>
+        <option value="oldest">Sort: Oldest first</option>
+        <option value="price-desc">Sort: Price, high to low</option>
+        <option value="price-asc">Sort: Price, low to high</option>
+        <option value="set">Sort: Set name</option>
+        <option value="number">Sort: Card number</option>
+      </select>
+      <select id="pSet" aria-label="Set"></select>
+      <select id="pRar" aria-label="Rarity"></select>
+      <select id="pStat" aria-label="Status">
+        <option value="">Any status</option>
+        <option value="none">Not added</option>
+        <option value="added">Added, not owned (greyed)</option>
+        <option value="owned">Owned</option>
+      </select>
+      <input type="number" id="pMin" min="0" step="0.01" placeholder="Min £" aria-label="Minimum price in pounds">
+      <input type="number" id="pMax" min="0" step="0.01" placeholder="Max £" aria-label="Maximum price in pounds">
+    </div>
+    <div class="pbody">
+      <div class="pcount" id="pCount" aria-live="polite"></div>
+      <div class="plist" id="pList"></div>
+    </div>
+  </div>
+</div>
+
+<!-- Scan review -->
+<div class="overlay top" id="ovScan" hidden>
+  <div class="panel narrow" role="dialog" aria-modal="true" aria-labelledby="scTitle">
+    <div class="phead"><div><h2 id="scTitle">Scan cards</h2><div class="sub" id="scSub"></div></div><button id="scClose" type="button">Close</button></div>
+    <div class="pbody" id="scBody"></div>
+    <div class="pfilters" style="border-top:1px solid var(--line);border-bottom:0"><button class="primary" id="scAdd" type="button" disabled>Add to my Pokédex</button><span id="scMsg" style="color:var(--muted);font-size:13px"></span></div>
+  </div>
+</div>
+
+<!-- Large image -->
+<div class="overlay top" id="lbOv" hidden><img class="lbimg" id="lbImg" alt=""></div>
+
+<script>
+(function () {
+  "use strict";
+  var API = "https://api.pokemontcg.io/v2/cards";
+  var FIELDS = "id,name,supertype,hp,types,number,rarity,set,images,nationalPokedexNumbers,cardmarket,tcgplayer";
+  var DEX = ["Bulbasaur","Ivysaur","Venusaur","Charmander","Charmeleon","Charizard","Squirtle","Wartortle","Blastoise","Caterpie","Metapod","Butterfree","Weedle","Kakuna","Beedrill","Pidgey","Pidgeotto","Pidgeot","Rattata","Raticate","Spearow","Fearow","Ekans","Arbok","Pikachu","Raichu","Sandshrew","Sandslash","Nidoran♀","Nidorina","Nidoqueen","Nidoran♂","Nidorino","Nidoking","Clefairy","Clefable","Vulpix","Ninetales","Jigglypuff","Wigglytuff","Zubat","Golbat","Oddish","Gloom","Vileplume","Paras","Parasect","Venonat","Venomoth","Diglett","Dugtrio","Meowth","Persian","Psyduck","Golduck","Mankey","Primeape","Growlithe","Arcanine","Poliwag","Poliwhirl","Poliwrath","Abra","Kadabra","Alakazam","Machop","Machoke","Machamp","Bellsprout","Weepinbell","Victreebel","Tentacool","Tentacruel","Geodude","Graveler","Golem","Ponyta","Rapidash","Slowpoke","Slowbro","Magnemite","Magneton","Farfetch'd","Doduo","Dodrio","Seel","Dewgong","Grimer","Muk","Shellder","Cloyster","Gastly","Haunter","Gengar","Onix","Drowzee","Hypno","Krabby","Kingler","Voltorb","Electrode","Exeggcute","Exeggutor","Cubone","Marowak","Hitmonlee","Hitmonchan","Lickitung","Koffing","Weezing","Rhyhorn","Rhydon","Chansey","Tangela","Kangaskhan","Horsea","Seadra","Goldeen","Seaking","Staryu","Starmie","Mr. Mime","Scyther","Jynx","Electabuzz","Magmar","Pinsir","Tauros","Magikarp","Gyarados","Lapras","Ditto","Eevee","Vaporeon","Jolteon","Flareon","Porygon","Omanyte","Omastar","Kabuto","Kabutops","Aerodactyl","Snorlax","Articuno","Zapdos","Moltres","Dratini","Dragonair","Dragonite","Mewtwo","Mew","Chikorita","Bayleef","Meganium","Cyndaquil","Quilava","Typhlosion","Totodile","Croconaw","Feraligatr","Sentret","Furret","Hoothoot","Noctowl","Ledyba","Ledian","Spinarak","Ariados","Crobat","Chinchou","Lanturn","Pichu","Cleffa","Igglybuff","Togepi","Togetic","Natu","Xatu","Mareep","Flaaffy","Ampharos","Bellossom","Marill","Azumarill","Sudowoodo","Politoed","Hoppip","Skiploom","Jumpluff","Aipom","Sunkern","Sunflora","Yanma","Wooper","Quagsire","Espeon","Umbreon","Murkrow","Slowking","Misdreavus","Unown","Wobbuffet","Girafarig","Pineco","Forretress","Dunsparce","Gligar","Steelix","Snubbull","Granbull","Qwilfish","Scizor","Shuckle","Heracross","Sneasel","Teddiursa","Ursaring","Slugma","Magcargo","Swinub","Piloswine","Corsola","Remoraid","Octillery","Delibird","Mantine","Skarmory","Houndour","Houndoom","Kingdra","Phanpy","Donphan","Porygon2","Stantler","Smeargle","Tyrogue","Hitmontop","Smoochum","Elekid","Magby","Miltank","Blissey","Raikou","Entei","Suicune","Larvitar","Pupitar","Tyranitar","Lugia","Ho-Oh","Celebi","Treecko","Grovyle","Sceptile","Torchic","Combusken","Blaziken","Mudkip","Marshtomp","Swampert","Poochyena","Mightyena","Zigzagoon","Linoone","Wurmple","Silcoon","Beautifly","Cascoon","Dustox","Lotad","Lombre","Ludicolo","Seedot","Nuzleaf","Shiftry","Taillow","Swellow","Wingull","Pelipper","Ralts","Kirlia","Gardevoir","Surskit","Masquerain","Shroomish","Breloom","Slakoth","Vigoroth","Slaking","Nincada","Ninjask","Shedinja","Whismur","Loudred","Exploud","Makuhita","Hariyama","Azurill","Nosepass","Skitty","Delcatty","Sableye","Mawile","Aron","Lairon","Aggron","Meditite","Medicham","Electrike","Manectric","Plusle","Minun","Volbeat","Illumise","Roselia","Gulpin","Swalot","Carvanha","Sharpedo","Wailmer","Wailord","Numel","Camerupt","Torkoal","Spoink","Grumpig","Spinda","Trapinch","Vibrava","Flygon","Cacnea","Cacturne","Swablu","Altaria","Zangoose","Seviper","Lunatone","Solrock","Barboach","Whiscash","Corphish","Crawdaunt","Baltoy","Claydol","Lileep","Cradily","Anorith","Armaldo","Feebas","Milotic","Castform","Kecleon","Shuppet","Banette","Duskull","Dusclops","Tropius","Chimecho","Absol","Wynaut","Snorunt","Glalie","Spheal","Sealeo","Walrein","Clamperl","Huntail","Gorebyss","Relicanth","Luvdisc","Bagon","Shelgon","Salamence","Beldum","Metang","Metagross","Regirock","Regice","Registeel","Latias","Latios","Kyogre","Groudon","Rayquaza","Jirachi","Deoxys","Turtwig","Grotle","Torterra","Chimchar","Monferno","Infernape","Piplup","Prinplup","Empoleon","Starly","Staravia","Staraptor","Bidoof","Bibarel","Kricketot","Kricketune","Shinx","Luxio","Luxray","Budew","Roserade","Cranidos","Rampardos","Shieldon","Bastiodon","Burmy","Wormadam","Mothim","Combee","Vespiquen","Pachirisu","Buizel","Floatzel","Cherubi","Cherrim","Shellos","Gastrodon","Ambipom","Drifloon","Drifblim","Buneary","Lopunny","Mismagius","Honchkrow","Glameow","Purugly","Chingling","Stunky","Skuntank","Bronzor","Bronzong","Bonsly","Mime Jr.","Happiny","Chatot","Spiritomb","Gible","Gabite","Garchomp","Munchlax","Riolu","Lucario","Hippopotas","Hippowdon","Skorupi","Drapion","Croagunk","Toxicroak","Carnivine","Finneon","Lumineon","Mantyke","Snover","Abomasnow","Weavile","Magnezone","Lickilicky","Rhyperior","Tangrowth","Electivire","Magmortar","Togekiss","Yanmega","Leafeon","Glaceon","Gliscor","Mamoswine","Porygon-Z","Gallade","Probopass","Dusknoir","Froslass","Rotom","Uxie","Mesprit","Azelf","Dialga","Palkia","Heatran","Regigigas","Giratina","Cresselia","Phione","Manaphy","Darkrai","Shaymin","Arceus","Victini","Snivy","Servine","Serperior","Tepig","Pignite","Emboar","Oshawott","Dewott","Samurott","Patrat","Watchog","Lillipup","Herdier","Stoutland","Purrloin","Liepard","Pansage","Simisage","Pansear","Simisear","Panpour","Simipour","Munna","Musharna","Pidove","Tranquill","Unfezant","Blitzle","Zebstrika","Roggenrola","Boldore","Gigalith","Woobat","Swoobat","Drilbur","Excadrill","Audino","Timburr","Gurdurr","Conkeldurr","Tympole","Palpitoad","Seismitoad","Throh","Sawk","Sewaddle","Swadloon","Leavanny","Venipede","Whirlipede","Scolipede","Cottonee","Whimsicott","Petilil","Lilligant","Basculin","Sandile","Krokorok","Krookodile","Darumaka","Darmanitan","Maractus","Dwebble","Crustle","Scraggy","Scrafty","Sigilyph","Yamask","Cofagrigus","Tirtouga","Carracosta","Archen","Archeops","Trubbish","Garbodor","Zorua","Zoroark","Minccino","Cinccino","Gothita","Gothorita","Gothitelle","Solosis","Duosion","Reuniclus","Ducklett","Swanna","Vanillite","Vanillish","Vanilluxe","Deerling","Sawsbuck","Emolga","Karrablast","Escavalier","Foongus","Amoonguss","Frillish","Jellicent","Alomomola","Joltik","Galvantula","Ferroseed","Ferrothorn","Klink","Klang","Klinklang","Tynamo","Eelektrik","Eelektross","Elgyem","Beheeyem","Litwick","Lampent","Chandelure","Axew","Fraxure","Haxorus","Cubchoo","Beartic","Cryogonal","Shelmet","Accelgor","Stunfisk","Mienfoo","Mienshao","Druddigon","Golett","Golurk","Pawniard","Bisharp","Bouffalant","Rufflet","Braviary","Vullaby","Mandibuzz","Heatmor","Durant","Deino","Zweilous","Hydreigon","Larvesta","Volcarona","Cobalion","Terrakion","Virizion","Tornadus","Thundurus","Reshiram","Zekrom","Landorus","Kyurem","Keldeo","Meloetta","Genesect","Chespin","Quilladin","Chesnaught","Fennekin","Braixen","Delphox","Froakie","Frogadier","Greninja","Bunnelby","Diggersby","Fletchling","Fletchinder","Talonflame","Scatterbug","Spewpa","Vivillon","Litleo","Pyroar","Flabébé","Floette","Florges","Skiddo","Gogoat","Pancham","Pangoro","Furfrou","Espurr","Meowstic","Honedge","Doublade","Aegislash","Spritzee","Aromatisse","Swirlix","Slurpuff","Inkay","Malamar","Binacle","Barbaracle","Skrelp","Dragalge","Clauncher","Clawitzer","Helioptile","Heliolisk","Tyrunt","Tyrantrum","Amaura","Aurorus","Sylveon","Hawlucha","Dedenne","Carbink","Goomy","Sliggoo","Goodra","Klefki","Phantump","Trevenant","Pumpkaboo","Gourgeist","Bergmite","Avalugg","Noibat","Noivern","Xerneas","Yveltal","Zygarde","Diancie","Hoopa","Volcanion","Rowlet","Dartrix","Decidueye","Litten","Torracat","Incineroar","Popplio","Brionne","Primarina","Pikipek","Trumbeak","Toucannon","Yungoos","Gumshoos","Grubbin","Charjabug","Vikavolt","Crabrawler","Crabominable","Oricorio","Cutiefly","Ribombee","Rockruff","Lycanroc","Wishiwashi","Mareanie","Toxapex","Mudbray","Mudsdale","Dewpider","Araquanid","Fomantis","Lurantis","Morelull","Shiinotic","Salandit","Salazzle","Stufful","Bewear","Bounsweet","Steenee","Tsareena","Comfey","Oranguru","Passimian","Wimpod","Golisopod","Sandygast","Palossand","Pyukumuku","Type: Null","Silvally","Minior","Komala","Turtonator","Togedemaru","Mimikyu","Bruxish","Drampa","Dhelmise","Jangmo-o","Hakamo-o","Kommo-o","Tapu Koko","Tapu Lele","Tapu Bulu","Tapu Fini","Cosmog","Cosmoem","Solgaleo","Lunala","Nihilego","Buzzwole","Pheromosa","Xurkitree","Celesteela","Kartana","Guzzlord","Necrozma","Magearna","Marshadow","Poipole","Naganadel","Stakataka","Blacephalon","Zeraora","Meltan","Melmetal","Grookey","Thwackey","Rillaboom","Scorbunny","Raboot","Cinderace","Sobble","Drizzile","Inteleon","Skwovet","Greedent","Rookidee","Corvisquire","Corviknight","Blipbug","Dottler","Orbeetle","Nickit","Thievul","Gossifleur","Eldegoss","Wooloo","Dubwool","Chewtle","Drednaw","Yamper","Boltund","Rolycoly","Carkol","Coalossal","Applin","Flapple","Appletun","Silicobra","Sandaconda","Cramorant","Arrokuda","Barraskewda","Toxel","Toxtricity","Sizzlipede","Centiskorch","Clobbopus","Grapploct","Sinistea","Polteageist","Hatenna","Hattrem","Hatterene","Impidimp","Morgrem","Grimmsnarl","Obstagoon","Perrserker","Cursola","Sirfetch'd","Mr. Rime","Runerigus","Milcery","Alcremie","Falinks","Pincurchin","Snom","Frosmoth","Stonjourner","Eiscue","Indeedee","Morpeko","Cufant","Copperajah","Dracozolt","Arctozolt","Dracovish","Arctovish","Duraludon","Dreepy","Drakloak","Dragapult","Zacian","Zamazenta","Eternatus","Kubfu","Urshifu","Zarude","Regieleki","Regidrago","Glastrier","Spectrier","Calyrex","Wyrdeer","Kleavor","Ursaluna","Basculegion","Sneasler","Overqwil","Enamorus","Sprigatito","Floragato","Meowscarada","Fuecoco","Crocalor","Skeledirge","Quaxly","Quaxwell","Quaquaval","Lechonk","Oinkologne","Tarountula","Spidops","Nymble","Lokix","Pawmi","Pawmo","Pawmot","Tandemaus","Maushold","Fidough","Dachsbun","Smoliv","Dolliv","Arboliva","Squawkabilly","Nacli","Naclstack","Garganacl","Charcadet","Armarouge","Ceruledge","Tadbulb","Bellibolt","Wattrel","Kilowattrel","Maschiff","Mabosstiff","Shroodle","Grafaiai","Bramblin","Brambleghast","Toedscool","Toedscruel","Klawf","Capsakid","Scovillain","Rellor","Rabsca","Flittle","Espathra","Tinkatink","Tinkatuff","Tinkaton","Wiglett","Wugtrio","Bombirdier","Finizen","Palafin","Varoom","Revavroom","Cyclizar","Orthworm","Glimmet","Glimmora","Greavard","Houndstone","Flamigo","Cetoddle","Cetitan","Veluza","Dondozo","Tatsugiri","Annihilape","Clodsire","Farigiraf","Dudunsparce","Kingambit","Great Tusk","Scream Tail","Brute Bonnet","Flutter Mane","Slither Wing","Sandy Shocks","Iron Treads","Iron Bundle","Iron Hands","Iron Jugulis","Iron Moth","Iron Thorns","Frigibax","Arctibax","Baxcalibur","Gimmighoul","Gholdengo","Wo-Chien","Chien-Pao","Ting-Lu","Chi-Yu","Roaring Moon","Iron Valiant","Koraidon","Miraidon","Walking Wake","Iron Leaves","Dipplin","Poltchageist","Sinistcha","Okidogi","Munkidori","Fezandipiti","Ogerpon","Archaludon","Hydrapple","Gouging Fire","Raging Bolt","Iron Boulder","Iron Crown","Terapagos","Pecharunt"];
+  var GENS = [[1,151,"Gen 1 · Kanto"],[152,251,"Gen 2 · Johto"],[252,386,"Gen 3 · Hoenn"],[387,493,"Gen 4 · Sinnoh"],[494,649,"Gen 5 · Unova"],[650,721,"Gen 6 · Kalos"],[722,809,"Gen 7 · Alola"],[810,905,"Gen 8 · Galar and Hisui"],[906,1025,"Gen 9 · Paldea"]];
+  var $ = function (id) { return document.getElementById(id); };
+  var esc = function (s) { return String(s == null ? "" : s).replace(/[&<>"']/g, function (m) { return { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[m]; }); };
+  var store = {
+    get: function (k, d) { try { var v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } },
+    set: function (k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
+  };
+  var gbpFmt = new Intl.NumberFormat("en-GB", { style: "currency", currency: "GBP" });
+  function gbp(n) { return n == null || isNaN(n) ? "—" : gbpFmt.format(n); }
+  function p4(n) { return String(n).padStart(4, "0"); }
+  function numKey(c) { var v = parseInt(c.number, 10); return isNaN(v) ? 99999 : v; }
+
+  // ---------- state ----------
+  function migrate(col) {
+    Object.keys(col).forEach(function (k) {
+      var c = col[k];
+      if (c.owned === undefined) c.owned = (c.count || 0) > 0;
+      c.count = c.owned ? Math.max(1, c.count || 1) : 0;
+      if (!Array.isArray(c.sold)) c.sold = [null, null, null];
+      if (!Array.isArray(c.dex)) c.dex = [];
+    });
+    return col;
+  }
+  var collection = migrate(store.get("pcdex.collection", {}));
+  var rates = store.get("pcdex.rates", null) || { eurGbp: 0.87, usdGbp: 0.75, at: null, approx: true };
+  var cache = {};       // dex number -> array of normalised cards
+  var index = {};       // card id -> normalised card (latest data)
+  var ui = { dex: null, tab: "all", f: { sort: "newest", set: "", rar: "", stat: "", min: "", max: "" }, openSold: {}, confirm: null, loading: false, error: "" };
+  var pricesAt = store.get("pcdex.pricesAt", null);
+
+  function save() { if (!store.set("pcdex.collection", collection)) setStatus("Could not save to this browser's storage. Use Export backup to keep your cards.", true); }
+  function setStatus(t, err) { var s = $("status"); s.textContent = t || ""; s.className = "status" + (err ? " err" : ""); }
+
+  // ---------- prices ----------
+  function pickUsd(t) { if (!t || !t.prices) return null; var ks = Object.keys(t.prices); for (var i = 0; i < ks.length; i++) { var p = t.prices[ks[i]]; if (p && p.market) return p.market; } return null; }
+  function pickEur(cm) { var p = cm && cm.prices; if (!p) return null; return p.trendPrice || p.averageSellPrice || p.avg30 || null; }
+  function market(c) { if (c.eur != null) return c.eur * rates.eurGbp; if (c.usd != null) return c.usd * rates.usdGbp; return null; }
+  function soldVals(c) { return (c.sold || []).filter(function (x) { return typeof x === "number" && x >= 0; }); }
+  // value: average of up to the last 3 sold prices entered, else market price
+  function value(c) {
+    var s = soldVals(c);
+    if (s.length) return { v: s.reduce(function (a, b) { return a + b; }, 0) / s.length, src: "sold", n: s.length };
+    var m = market(c); return m == null ? null : { v: m, src: "market" };
+  }
+  // value of a card using fresh prices from c but sold prices the user saved on the collection entry
+  function vc(c) { var e = collection[c.id]; return e && e !== c ? value({ eur: c.eur, usd: c.usd, sold: e.sold }) : value(c); }
+  function valNum(c) { var v = value(c); return v ? v.v : 0; }
+  function ebayUrl(c) {
+    var q = ["Pokemon", c.name, c.number + (c.printedTotal ? "/" + c.printedTotal : ""), c.setName].join(" ");
+    return "https://www.ebay.co.uk/sch/i.html?_nkw=" + encodeURIComponent(q) + "&LH_Sold=1&LH_Complete=1&_sop=13";
+  }
+  async function loadRates() {
+    if (rates.at && Date.now() - rates.at < 6 * 3600 * 1000 && !rates.approx) return;
+    try {
+      var r = await fetch("https://api.frankfurter.dev/v1/latest?base=EUR&symbols=GBP,USD");
+      if (!r.ok) throw new Error("rates " + r.status);
+      var j = await r.json();
+      if (!j.rates || !j.rates.GBP || !j.rates.USD) throw new Error("rates missing");
+      rates = { eurGbp: j.rates.GBP, usdGbp: j.rates.GBP / j.rates.USD, at: Date.now(), approx: false, date: j.date };
+      store.set("pcdex.rates", rates);
+    } catch (e) { /* keep last known or fallback */ }
+  }
+
+  // ---------- API ----------
+  function normalise(c) {
+    var n = {
+      id: c.id, name: c.name, supertype: c.supertype || "", hp: c.hp ? parseInt(c.hp, 10) || 0 : 0, types: c.types || [],
+      number: c.number || "", rarity: c.rarity || "Unspecified",
+      setName: c.set ? c.set.name : "", series: c.set ? c.set.series : "", releaseDate: c.set ? c.set.releaseDate : "", printedTotal: c.set ? c.set.printedTotal : "",
+      small: c.images ? c.images.small : "", large: c.images ? c.images.large : "",
+      dex: c.nationalPokedexNumbers || [], eur: pickEur(c.cardmarket), usd: pickUsd(c.tcgplayer)
+    };
+    index[n.id] = n; return n;
+  }
+  function headers() { var k = (store.get("pcdex.tcgKey", "") || "").trim(); return k ? { "X-Api-Key": k } : {}; }
+  async function fetchRetry(url) {
+    var lastErr;
+    for (var i = 0; i < 3; i++) {
+      try {
+        var ctl = new AbortController(); var t = setTimeout(function () { ctl.abort(); }, 60000);
+        var res = await fetch(url, { headers: headers(), signal: ctl.signal }); clearTimeout(t);
+        if (res.ok) return res;
+        lastErr = new Error("the card service answered with status " + res.status);
+        if (res.status === 429 || res.status >= 500) { await new Promise(function (r) { setTimeout(r, 1500 * (i + 1)); }); continue; }
+        throw lastErr;
+      } catch (e) { lastErr = e; if (i < 2) await new Promise(function (r) { setTimeout(r, 1200); }); }
+    }
+    throw lastErr;
+  }
+  // all pages for a query; progress optional
+  async function apiAll(q, onProgress, pageSize) {
+    pageSize = pageSize || 250;
+    var all = [], page = 1, total = Infinity;
+    while (all.length < total) {
+      var url = API + "?q=" + encodeURIComponent(q) + "&page=" + page + "&pageSize=" + pageSize + "&select=" + FIELDS + "&orderBy=-set.releaseDate";
+      var j = await (await fetchRetry(url)).json();
+      total = j.totalCount || 0;
+      all = all.concat((j.data || []).map(normalise));
+      if (onProgress) onProgress(all.length, total);
+      if (!j.data || !j.data.length) break;
+      page++;
+    }
+    return all;
+  }
+
+  async function refreshPrices(quiet) {
+    var ids = Object.keys(collection);
+    if (!ids.length) { if (!quiet) setStatus("Nothing to refresh yet."); return; }
+    if (!quiet) setStatus("Refreshing prices for " + ids.length + " cards…");
+    try {
+      for (var i = 0; i < ids.length; i += 20) {
+        var chunk = ids.slice(i, i + 20);
+        var list = await apiAll("(" + chunk.map(function (id) { return 'id:"' + id + '"'; }).join(" OR ") + ")", null, 50);
+        list.forEach(function (c) { var e = collection[c.id]; if (e) { e.eur = c.eur; e.usd = c.usd; } });
+      }
+      pricesAt = Date.now(); store.set("pcdex.pricesAt", pricesAt); save();
+      renderAll(); if (!quiet) setStatus("");
+    } catch (e) { if (!quiet) setStatus("Could not refresh prices (" + e.message + "). Your saved prices are unchanged.", true); }
+  }
+
+  // ---------- collection ops ----------
+  function stateOf(id) { var e = collection[id]; return e ? (e.owned ? "owned" : "added") : "none"; }
+  function track(card) { if (!collection[card.id]) collection[card.id] = Object.assign({}, card, { owned: false, count: 0, sold: [null, null, null] }); return collection[card.id]; }
+  function setOwned(card, on) { var e = track(card); e.owned = on; e.count = on ? Math.max(1, e.count) : 0; save(); }
+  function setCopies(id, n) { var e = collection[id]; if (!e) return; if (n < 1) { e.owned = false; e.count = 0; } else { e.owned = true; e.count = n; } save(); }
+  function untrack(id) { delete collection[id]; save(); }
+  function entriesFor(n) { return Object.keys(collection).map(function (k) { return collection[k]; }).filter(function (c) { return n === 0 ? !c.dex.length : c.dex.indexOf(n) >= 0; }); }
+  function dexMap() {
+    var m = {};
+    Object.keys(collection).forEach(function (k) { var c = collection[k], ds = c.dex.length ? c.dex : [0]; ds.forEach(function (d) { (m[d] = m[d] || []).push(c); }); });
+    return m;
+  }
+
+  // ---------- main grid ----------
+  function renderStats() {
+    var m = dexMap(), ownedPk = 0, addedPk = 0, uniq = 0, copies = 0, total = 0;
+    for (var i = 1; i <= DEX.length; i++) { var cs = m[i]; if (!cs) continue; if (cs.some(function (c) { return c.owned; })) ownedPk++; else addedPk++; }
+    Object.keys(collection).forEach(function (k) { var c = collection[k]; if (c.owned) { uniq++; copies += c.count; total += valNum(c) * c.count; } });
+    $("sValue").textContent = gbp(total);
+    $("sLine").textContent = "collection value · " + ownedPk + " of " + DEX.length + " Pokémon owned · " + addedPk + " added · " + uniq + " unique cards · " + copies + " copies";
+    var when = pricesAt ? " Prices last refreshed " + new Date(pricesAt).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) + "." : "";
+    $("note").textContent = "Prices are in GBP. Market value is the Cardmarket trend price (EUR) or, if missing, the TCGplayer market price (USD), converted at €1 = £" + rates.eurGbp.toFixed(3) + " and $1 = £" + rates.usdGbp.toFixed(3) + (rates.approx ? " (approximate, live rates could not be loaded)" : " (" + (rates.date || "today") + ")") + "." + when +
+      " Once you enter up to three recent eBay UK sold prices on a card, its value becomes the average of those instead. Card data comes from the Pokémon TCG API (English sets). Everything is saved in this browser; use Export backup to keep a copy. Unofficial fan-made tool, not affiliated with or endorsed by Nintendo, Creature Inc., GAME FREAK inc. or The Pokémon Company. Pokémon names and card artwork are their trademarks.";
+  }
+  function renderGrid() {
+    var m = dexMap(), q = $("q").value.trim().toLowerCase().replace(/^#/, ""), gen = $("fGen").value, stat = $("fStat").value, lo = 1, hi = DEX.length, html = [], shown = 0;
+    if (gen !== "") { lo = GENS[+gen][0]; hi = GENS[+gen][1]; }
+    for (var i = lo; i <= hi; i++) {
+      var name = DEX[i - 1], cards = m[i] || [], owned = cards.filter(function (c) { return c.owned; }), st = owned.length ? "owned" : (cards.length ? "added" : "none");
+      if (stat && stat !== st) continue;
+      if (q && name.toLowerCase().indexOf(q) < 0 && String(i) !== q && p4(i) !== q) continue;
+      shown++;
+      html.push(slotHtml(i, name, cards, owned, st));
+    }
+    var extra = m[0];
+    if (extra && !q && gen === "" && (!stat || stat === "owned" || stat === "added")) {
+      var oo = extra.filter(function (c) { return c.owned; });
+      html.push('<div class="cell2"><button class="slot" data-dex="0">' + thumb(extra, oo, oo.length ? "owned" : "added") + '<span class="lb">Trainer and Energy</span></button></div>');
+    }
+    $("grid").innerHTML = html.join("");
+    $("empty").hidden = shown > 0 || !!html.length; if (!shown && !html.length) $("empty").textContent = "No Pokémon match those filters.";
+    setStatus(shown + " Pokémon shown · tap + on any Pokémon to browse every English card");
+  }
+  function thumb(cards, owned, st) {
+    var pool = owned.length ? owned : cards, rep = pool.slice().sort(function (a, b) { return valNum(b) - valNum(a); })[0];
+    var badge = st === "owned" ? '<span class="badge">✓ ' + owned.reduce(function (a, c) { return a + c.count; }, 0) + "</span>" : '<span class="badge added">Added</span>';
+    return '<span class="sw"><img loading="lazy" class="' + (st === "owned" ? "" : "grey") + '" src="' + esc(rep.small) + '" alt="">' + badge + "</span>";
+  }
+  function slotHtml(i, name, cards, owned, st) {
+    return '<div class="cell2"><button class="slot ' + st + '" data-dex="' + i + '" aria-label="' + esc(name) + ", " + (st === "owned" ? "owned" : st === "added" ? "added, not owned yet" : "not added") + '">' +
+      (cards.length ? thumb(cards, owned, st) : '<span class="sil"><img class="mon" loading="lazy" src="' + artUrl(i) + '" alt=""><span class="num">' + p4(i) + "</span></span>") + '<span class="lb">' + p4(i) + " " + esc(name) + "</span></button>" +
+      '<button class="plus" data-plus="' + i + '" aria-label="Browse every English ' + esc(name) + ' card" title="Browse every English ' + esc(name) + ' card">+</button></div>';
+  }
+  // plain artwork for Pokémon with no card added yet (PokeAPI official artwork)
+  function artUrl(n) { return "https://raw.githubusercontent.com/PokeAPI/sprites/master/sprites/pokemon/other/official-artwork/" + n + ".png"; }
+  // if an image can't load, fall back to the number alone
+  $("grid").addEventListener("error", function (e) {
+    var im = e.target; if (!im || !im.classList || !im.classList.contains("mon")) return;
+    if (im.parentNode) im.parentNode.classList.add("noimg");
+    im.remove();
+  }, true);
+  function renderAll() { renderStats(); renderGrid(); }
+
+  // ---------- panel ----------
+  function panelCards() {
+    if (ui.tab === "mine") return entriesFor(ui.dex);
+    return cache[ui.dex] || [];
+  }
+  function openPanel(n, tab) {
+    ui.dex = n; ui.tab = n === 0 ? "mine" : tab; ui.f = { sort: "newest", set: "", rar: "", stat: "", min: "", max: "" }; ui.confirm = null; ui.error = "";
+    $("pName").textContent = n ? "#" + p4(n) + " " + DEX[n - 1] : "Trainer and Energy cards";
+    $("tabAll").hidden = n === 0;
+    $("ov").hidden = false; $("pClose").focus();
+    syncTabs();
+    if (ui.tab === "all") loadAll(n); else { buildFilterOptions(); renderList(); }
+  }
+  function closePanel() { ui.dex = null; $("ov").hidden = true; renderAll(); }
+  function syncTabs() {
+    $("tabAll").setAttribute("aria-pressed", ui.tab === "all"); $("tabMine").setAttribute("aria-pressed", ui.tab === "mine");
+    var mine = entriesFor(ui.dex), own = mine.filter(function (c) { return c.owned; });
+    $("tabMine").textContent = "My cards (" + mine.length + ")";
+    var val = own.reduce(function (a, c) { return a + valNum(c) * c.count; }, 0);
+    $("pSub").textContent = mine.length ? mine.length + " added · " + own.length + " owned · worth " + gbp(val) : "Nothing added yet for this Pokémon.";
+  }
+  async function loadAll(n) {
+    if (cache[n]) { buildFilterOptions(); renderList(); return; }
+    ui.loading = true; ui.error = ""; $("pList").innerHTML = ""; $("pCount").textContent = "Loading every English card for " + DEX[n - 1] + "…";
+    try {
+      var list = await apiAll("nationalPokedexNumbers:" + n, function (a, t) { if (ui.dex === n) $("pCount").textContent = "Loaded " + a + " of " + t + " cards…"; });
+      cache[n] = list;
+      list.forEach(function (c) { var e = collection[c.id]; if (e) { e.eur = c.eur; e.usd = c.usd; } }); save();
+    } catch (e) { ui.error = "Could not load cards (" + (e && e.message ? e.message : "network error") + "). Check your connection and try again."; }
+    ui.loading = false;
+    if (ui.dex !== n || ui.tab !== "all") return;
+    if (ui.error) { $("pCount").textContent = ""; $("pList").innerHTML = '<div class="empty" style="grid-column:1/-1">' + esc(ui.error) + '<br><br><button id="retry" type="button" class="primary">Try again</button></div>'; return; }
+    buildFilterOptions(); renderList(); syncTabs();
+  }
+  function buildFilterOptions() {
+    var list = panelCards(), sets = {}, rars = {};
+    list.forEach(function (c) { sets[c.setName] = c.releaseDate; rars[c.rarity] = 1; });
+    var names = Object.keys(sets).sort(function (a, b) { return (sets[b] || "").localeCompare(sets[a] || ""); });
+    $("pSet").innerHTML = '<option value="">All sets (' + names.length + ')</option>' + names.map(function (s) { return '<option value="' + esc(s) + '">' + esc(s) + "</option>"; }).join("");
+    $("pRar").innerHTML = '<option value="">All rarities</option>' + Object.keys(rars).sort().map(function (r) { return '<option value="' + esc(r) + '">' + esc(r) + "</option>"; }).join("");
+    $("pSet").value = sets[ui.f.set] !== undefined ? ui.f.set : ""; $("pRar").value = rars[ui.f.rar] ? ui.f.rar : "";
+    $("pSort").value = ui.f.sort; $("pStat").value = ui.f.stat; $("pMin").value = ui.f.min; $("pMax").value = ui.f.max;
+  }
+  function filtered() {
+    var f = ui.f, min = f.min === "" ? null : parseFloat(f.min), max = f.max === "" ? null : parseFloat(f.max);
+    var list = panelCards().filter(function (c) {
+      if (f.set && c.setName !== f.set) return false;
+      if (f.rar && c.rarity !== f.rar) return false;
+      if (f.stat && stateOf(c.id) !== f.stat) return false;
+      if (min !== null || max !== null) { var v = vc(c); if (!v) return false; if (min !== null && v.v < min) return false; if (max !== null && v.v > max) return false; }
+      return true;
+    });
+    var s = f.sort;
+    function newer(a, b) { return (b.releaseDate || "").localeCompare(a.releaseDate || "") || numKey(a) - numKey(b); }
+    list.sort(function (a, b) {
+      if (s === "price-desc" || s === "price-asc") {
+        var x = vc(a), y = vc(b); x = x ? x.v : null; y = y ? y.v : null;
+        if (x == null && y == null) return newer(a, b); if (x == null) return 1; if (y == null) return -1;
+        return (s === "price-desc" ? y - x : x - y) || newer(a, b);
+      }
+      if (s === "oldest") return (a.releaseDate || "").localeCompare(b.releaseDate || "") || numKey(a) - numKey(b);
+      if (s === "set") return a.setName.localeCompare(b.setName) || numKey(a) - numKey(b);
+      if (s === "number") return numKey(a) - numKey(b) || a.setName.localeCompare(b.setName);
+      return newer(a, b);
+    });
+    return list;
+  }
+  function tileHtml(c) {
+    var st = stateOf(c.id), e = collection[c.id], v = vc(c), mk = market(c), src = e || c;
+    var price = v ? '<b>' + gbp(v.v) + "</b><small>" + (v.src === "sold" ? "avg of last " + v.n + " sold" : "market price") + "</small>" + (v.src === "sold" && mk != null ? '<span class="mk">market ' + gbp(mk) + "</span>" : "") : "<b>—</b><small>no price listed</small>";
+    var acts;
+    if (st === "none") acts = '<button class="primary sm" data-act="add" data-id="' + esc(c.id) + '" type="button">+ Add to Pokédex</button>';
+    else acts = '<label class="tick"><input type="checkbox" data-act="own" data-id="' + esc(c.id) + '"' + (e.owned ? " checked" : "") + '> I own this</label>' +
+      (e.owned ? '<span class="stepper"><button class="sm" data-act="dec" data-id="' + esc(c.id) + '" type="button" aria-label="One fewer copy">−</button><b>' + e.count + '</b><button class="sm" data-act="inc" data-id="' + esc(c.id) + '" type="button" aria-label="One more copy">+</button></span>' : "") +
+      '<button class="lnk" data-act="remove" data-id="' + esc(c.id) + '" type="button">' + (ui.confirm === c.id ? "Tap again to remove" : "Remove") + "</button>";
+    var sold = e ? '<details class="sold" data-id="' + esc(c.id) + '"' + (ui.openSold[c.id] ? " open" : "") + "><summary>Last 3 sold (£)</summary><div class=\"soldrow\">" +
+      [0, 1, 2].map(function (i) { return '<input type="number" min="0" step="0.01" inputmode="decimal" data-sold="' + i + '" data-id="' + esc(c.id) + '" aria-label="Sold price ' + (i + 1) + ' in pounds" placeholder="£" value="' + (typeof e.sold[i] === "number" ? e.sold[i] : "") + '">'; }).join("") +
+      '</div><div class="soldnote">Open the eBay link, copy the last three sold prices, and type them here.</div></details>' : "";
+    return '<div class="tile ' + st + '"><button class="imgbtn" data-zoom="' + esc(c.id) + '" aria-label="Enlarge ' + esc(c.name) + '"><img loading="lazy" class="' + (st === "added" ? "grey" : "") + '" src="' + esc(src.small) + '" alt="' + esc(c.name) + '"></button>' +
+      '<div class="meta"><span class="nm">' + esc(c.name) + '</span><span class="sub">' + esc(c.setName) + " · " + esc(c.number) + (c.printedTotal ? "/" + esc(c.printedTotal) : "") + " · " + esc(c.rarity) + "</span></div>" +
+      '<div class="price">' + price + '</div><div class="acts">' + acts + "</div>" + sold +
+      '<a class="ebay" target="_blank" rel="noopener" href="' + esc(ebayUrl(c)) + '">eBay UK sold listings ↗</a></div>';
+  }
+  function renderList() {
+    var list = filtered(), all = panelCards();
+    $("pList").innerHTML = list.map(tileHtml).join("");
+    $("pCount").textContent = ui.tab === "mine" && !all.length ? "You haven't added any cards for this Pokémon yet. Open All English cards and tap + Add to Pokédex." : "Showing " + list.length + " of " + all.length + " cards";
+    syncTabs(); renderStats();
+  }
+  function cardOf(id) { return index[id] || collection[id]; }
+
+  // ---------- panel events ----------
+  $("pList").addEventListener("click", function (e) {
+    if (e.target.id === "retry") { loadAll(ui.dex); return; }
+    var z = e.target.closest("[data-zoom]"); if (z) { var c0 = cardOf(z.getAttribute("data-zoom")); if (c0) { $("lbImg").src = c0.large || c0.small; $("lbImg").alt = c0.name; $("lbOv").hidden = false; } return; }
+    var b = e.target.closest("[data-act]"); if (!b) return;
+    var act = b.getAttribute("data-act"), id = b.getAttribute("data-id"), c = cardOf(id); if (!c) return;
+    if (act !== "remove") ui.confirm = null;
+    if (act === "add") { track(c); save(); }
+    else if (act === "inc") setCopies(id, (collection[id] ? collection[id].count : 0) + 1);
+    else if (act === "dec") setCopies(id, (collection[id] ? collection[id].count : 0) - 1);
+    else if (act === "remove") { if (ui.confirm === id) { ui.confirm = null; untrack(id); } else { ui.confirm = id; } }
+    else return;
+    renderList();
+  });
+  $("pList").addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.getAttribute("data-act") === "own") { var c = cardOf(t.getAttribute("data-id")); if (c) { ui.confirm = null; setOwned(c, t.checked); renderList(); } return; }
+    if (t.hasAttribute("data-sold")) {
+      var id = t.getAttribute("data-id"), e2 = collection[id]; if (!e2) return;
+      var raw = t.value.trim(), n = raw === "" ? null : parseFloat(raw);
+      e2.sold[parseInt(t.getAttribute("data-sold"), 10)] = (n === null || isNaN(n) || n < 0) ? null : Math.round(n * 100) / 100;
+      ui.openSold[id] = true; save(); renderList();
+    }
+  });
+  $("pList").addEventListener("toggle", function (e) { var d = e.target; if (d.classList && d.classList.contains("sold")) ui.openSold[d.getAttribute("data-id")] = d.open; }, true);
+  [["pSort", "sort"], ["pSet", "set"], ["pRar", "rar"], ["pStat", "stat"]].forEach(function (p) { $(p[0]).addEventListener("change", function () { ui.f[p[1]] = $(p[0]).value; renderList(); }); });
+  [["pMin", "min"], ["pMax", "max"]].forEach(function (p) { $(p[0]).addEventListener("input", function () { ui.f[p[1]] = $(p[0]).value; renderList(); }); });
+  $("tabAll").addEventListener("click", function () { if (ui.tab === "all") return; ui.tab = "all"; ui.f.set = ""; ui.f.rar = ""; syncTabs(); loadAll(ui.dex); });
+  $("tabMine").addEventListener("click", function () { if (ui.tab === "mine") return; ui.tab = "mine"; ui.f.set = ""; ui.f.rar = ""; syncTabs(); buildFilterOptions(); renderList(); });
+  $("pClose").addEventListener("click", closePanel);
+  $("ov").addEventListener("click", function (e) { if (e.target === $("ov")) closePanel(); });
+  $("lbOv").addEventListener("click", function () { $("lbOv").hidden = true; });
+
+  // ---------- main events ----------
+  $("grid").addEventListener("click", function (e) {
+    var p = e.target.closest("[data-plus]"); if (p) { openPanel(parseInt(p.getAttribute("data-plus"), 10), "all"); return; }
+    var s = e.target.closest("[data-dex]"); if (s) { var n = parseInt(s.getAttribute("data-dex"), 10); openPanel(n, entriesFor(n).length || n === 0 ? "mine" : "all"); }
+  });
+  $("fGen").innerHTML = '<option value="">All ' + DEX.length + ' Pokémon</option>' + GENS.map(function (g, i) { return '<option value="' + i + '">' + g[2] + " (" + g[0] + "–" + g[1] + ")</option>"; }).join("");
+  $("q").addEventListener("input", renderGrid); $("fGen").addEventListener("change", renderGrid); $("fStat").addEventListener("change", renderGrid);
+  $("refresh").addEventListener("click", function () { refreshPrices(false); });
+  document.addEventListener("keydown", function (e) {
+    if (e.key !== "Escape") return;
+    if (!$("lbOv").hidden) $("lbOv").hidden = true; else if (!$("ovScan").hidden) closeScan(); else if (ui.dex !== null) closePanel();
+  });
+
+  // ---------- backup ----------
+  $("exp").addEventListener("click", async function () {
+    var json = JSON.stringify({ app: "card-pokedex", version: 3, collection: collection }, null, 2);
+    var cap = window.Capacitor, P = cap && cap.Plugins;
+    // inside the Android app, downloads don't work: save to cache and open the share sheet instead
+    if (cap && cap.isNativePlatform && cap.isNativePlatform() && P && P.Filesystem && P.Share) {
+      try {
+        var name = "pokedex-collection.json";
+        await P.Filesystem.writeFile({ path: name, data: json, directory: "CACHE", encoding: "utf8" });
+        var u = await P.Filesystem.getUri({ path: name, directory: "CACHE" });
+        await P.Share.share({ title: "Pokédex backup", url: u.uri, dialogTitle: "Save your backup" });
+      } catch (err) { setStatus("Could not share the backup: " + (err && err.message ? err.message : "unknown error"), true); }
+      return;
+    }
+    var blob = new Blob([json], { type: "application/json" });
+    var a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = "pokedex-collection.json";
+    document.body.appendChild(a); a.click(); a.remove(); setTimeout(function () { URL.revokeObjectURL(a.href); }, 1000);
+  });
+  $("impBtn").addEventListener("click", function () { $("imp").click(); });
+  $("imp").addEventListener("change", function (e) {
+    var f = e.target.files[0]; if (!f) return; var r = new FileReader();
+    r.onload = function () {
+      try {
+        var d = JSON.parse(r.result), inc = migrate(d.collection || d), added = 0;
+        Object.keys(inc).forEach(function (k) {
+          var c = inc[k]; if (!c || !c.id) return;
+          var cur = collection[k];
+          if (cur) { cur.owned = cur.owned || c.owned; cur.count = cur.owned ? Math.max(cur.count, c.count, 1) : 0; if (!soldVals(cur).length && soldVals(c).length) cur.sold = c.sold; }
+          else collection[k] = c;
+          added++;
+        });
+        save(); renderAll(); setStatus("Imported " + added + " cards from the backup.");
+      } catch (err) { setStatus("That file isn't a valid backup.", true); }
+    };
+    r.readAsText(f); e.target.value = "";
+  });
+
+  // ---------- settings ----------
+  var DEFAULT_MODEL = "claude-sonnet-5-5";
+  $("aiKey").value = store.get("pcdex.aiKey", "") || ""; $("aiModel").value = store.get("pcdex.aiModel", DEFAULT_MODEL) || DEFAULT_MODEL; $("tcgKey").value = store.get("pcdex.tcgKey", "") || "";
+  $("saveSet").addEventListener("click", function () {
+    store.set("pcdex.aiKey", $("aiKey").value.trim()); store.set("pcdex.aiModel", $("aiModel").value.trim() || DEFAULT_MODEL); store.set("pcdex.tcgKey", $("tcgKey").value.trim());
+    $("setMsg").textContent = "Saved."; setTimeout(function () { $("setMsg").textContent = ""; }, 2500);
+  });
+
+  // ---------- scan ----------
+  var scan = { rows: [], busy: false };
+  function closeScan() { $("ovScan").hidden = true; scan.busy = false; }
+  $("scClose").addEventListener("click", closeScan);
+  $("scanBtn").addEventListener("click", function () {
+    if (!(store.get("pcdex.aiKey", "") || "").trim()) {
+      $("settings").open = true; $("settings").scrollIntoView({ block: "center" });
+      setStatus("Scan cards needs your Anthropic API key. Paste it under Settings and keys, save, then try again.", true); return;
+    }
+    $("scanFile").click();
+  });
+  $("scanFile").addEventListener("change", function (e) { var f = e.target.files[0]; e.target.value = ""; if (f) runScan(f); });
+  function toJpeg(file) {
+    return new Promise(function (res, rej) {
+      var url = URL.createObjectURL(file), im = new Image();
+      im.onload = function () {
+        var s = Math.min(1, 1568 / Math.max(im.width, im.height)), cv = document.createElement("canvas");
+        cv.width = Math.max(1, Math.round(im.width * s)); cv.height = Math.max(1, Math.round(im.height * s));
+        cv.getContext("2d").drawImage(im, 0, 0, cv.width, cv.height); URL.revokeObjectURL(url); res(cv.toDataURL("image/jpeg", 0.85));
+      };
+      im.onerror = function () { URL.revokeObjectURL(url); rej(new Error("Could not read that image.")); };
+      im.src = url;
+    });
+  }
+  async function readCards(dataUrl) {
+    var key = (store.get("pcdex.aiKey", "") || "").trim(), model = store.get("pcdex.aiModel", DEFAULT_MODEL) || DEFAULT_MODEL;
+    var prompt = 'This photo shows one or more Pokémon trading cards, possibly a binder page. Identify every card you can read. Reply with a JSON array only, no other text. Each item: {"name": card name exactly as printed (include suffixes like ex, V, VMAX, GX), "number": collector number as printed such as "4/102" or "SWSH001" (empty string if unreadable), "set": set name if you can read or recognise it, otherwise ""}. Include Trainer and Energy cards. Do not guess a number you cannot read.';
+    var r = await fetch("https://api.anthropic.com/v1/messages", {
+      method: "POST",
+      headers: { "content-type": "application/json", "x-api-key": key, "anthropic-version": "2023-06-01", "anthropic-dangerous-direct-browser-access": "true" },
+      body: JSON.stringify({ model: model, max_tokens: 2500, messages: [{ role: "user", content: [{ type: "image", source: { type: "base64", media_type: "image/jpeg", data: dataUrl.split(",")[1] } }, { type: "text", text: prompt }] }] })
+    });
+    if (!r.ok) { var t = ""; try { t = (await r.text()).slice(0, 200); } catch (x) {} throw new Error("Claude API returned " + r.status + (t ? ": " + t : "")); }
+    var j = await r.json(), text = (j.content || []).filter(function (b) { return b.type === "text"; }).map(function (b) { return b.text; }).join("");
+    var m = text.match(/\[[\s\S]*\]/); if (!m) throw new Error("The scan did not return a card list.");
+    var arr = JSON.parse(m[0]); if (!Array.isArray(arr)) throw new Error("The scan did not return a card list.");
+    return arr.filter(function (d) { return d && d.name; });
+  }
+  async function matchCard(d) {
+    var name = String(d.name).replace(/"/g, "").trim(), num = String(d.number || "").trim(), out = [];
+    var m = num.match(/^([A-Za-z0-9-]+)\s*\/\s*(\d+)$/);
+    async function q(s, size) { return apiAll(s, null, size || 12); }
+    try {
+      if (m) out = await q('name:"' + name + '" number:"' + m[1].replace(/^0+(?=\d)/, "") + '" set.printedTotal:' + parseInt(m[2], 10));
+      else if (num) out = await q('name:"' + name + '" number:"' + num.replace(/^0+(?=\d)/, "") + '"');
+      if (!out.length) out = await q('name:"' + name + '"', 12);
+    } catch (e) { out = []; }
+    var hint = String(d.set || "").toLowerCase();
+    if (hint) out.sort(function (a, b) { return (b.setName.toLowerCase().indexOf(hint) >= 0) - (a.setName.toLowerCase().indexOf(hint) >= 0); });
+    return out;
+  }
+  async function runScan(file) {
+    scan = { rows: [], busy: true, shot: null };
+    $("ovScan").hidden = false; $("scAdd").disabled = true; $("scMsg").textContent = "";
+    $("scSub").textContent = "Reading your photo…"; $("scBody").innerHTML = '<div class="empty">Looking at the photo and matching cards. This takes a few seconds.</div>';
+    try {
+      var dataUrl = await toJpeg(file); scan.shot = dataUrl;
+      var dets = await readCards(dataUrl);
+      if (!scan.busy) return;
+      if (!dets.length) { $("scSub").textContent = ""; $("scBody").innerHTML = '<img class="shot" src="' + dataUrl + '" alt="Your photo"><div class="empty">No cards were recognised. Try a closer, sharper photo with the card names and numbers in view.</div>'; return; }
+      $("scSub").textContent = "Found " + dets.length + " card" + (dets.length === 1 ? "" : "s") + ". Matching to the card database…";
+      var rows = new Array(dets.length), next = 0;
+      async function worker() { while (next < dets.length) { var i = next++; rows[i] = { det: dets[i], cands: await matchCard(dets[i]), sel: 0, qty: 1 }; } }
+      await Promise.all([worker(), worker(), worker()]);
+      if (!scan.busy) return;
+      rows.forEach(function (r) { var c = r.cands[0]; r.include = !!c && !(collection[c.id] && collection[c.id].owned); });
+      scan.rows = rows; renderScan();
+    } catch (err) {
+      $("scSub").textContent = ""; $("scBody").innerHTML = '<div class="empty">' + esc(err && err.message ? err.message : "Scan failed.") + "</div>";
+    }
+  }
+  function renderScan() {
+    var n = scan.rows.filter(function (r) { return r.include && r.cands.length; }).length;
+    $("scSub").textContent = scan.rows.length + " detected. Check each match, untick any that are wrong, then add.";
+    $("scBody").innerHTML = '<img class="shot" src="' + scan.shot + '" alt="Your photo">' + scan.rows.map(function (r, i) {
+      var c = r.cands[r.sel], det = esc(r.det.name) + (r.det.number ? " · " + esc(r.det.number) : "") + (r.det.set ? " · " + esc(r.det.set) : "");
+      if (!c) return '<div class="srow"><img alt="" src=""><div><div class="det">Read from photo: ' + det + '</div><div class="why">No match found in the card database.</div></div><span></span></div>';
+      var have = collection[c.id] && collection[c.id].owned;
+      return '<div class="srow"><img alt="' + esc(c.name) + '" src="' + esc(c.small) + '"><div><div class="det">Read from photo: ' + det + "</div>" +
+        '<select data-sel="' + i + '" aria-label="Match for ' + esc(r.det.name) + '">' + r.cands.map(function (k, j) { return '<option value="' + j + '"' + (j === r.sel ? " selected" : "") + ">" + esc(k.name + " · " + k.setName + " · " + k.number + (k.printedTotal ? "/" + k.printedTotal : "") + " · " + k.rarity) + "</option>"; }).join("") + "</select>" +
+        (have ? '<div class="why">Already in your collection (×' + collection[c.id].count + ").</div>" : "") + '</div><label class="tick"><input type="checkbox" data-inc="' + i + '"' + (r.include ? " checked" : "") + "> Add</label></div>";
+    }).join("");
+    $("scAdd").disabled = n === 0; $("scAdd").textContent = n ? "Add " + n + " card" + (n === 1 ? "" : "s") + " as owned" : "Nothing selected";
+  }
+  $("scBody").addEventListener("change", function (e) {
+    var t = e.target;
+    if (t.hasAttribute("data-sel")) { var r = scan.rows[+t.getAttribute("data-sel")]; r.sel = parseInt(t.value, 10); var c = r.cands[r.sel]; r.include = !(collection[c.id] && collection[c.id].owned); renderScan(); }
+    else if (t.hasAttribute("data-inc")) { scan.rows[+t.getAttribute("data-inc")].include = t.checked; renderScan(); }
+  });
+  $("scAdd").addEventListener("click", function () {
+    var seen = {}, added = 0;
+    scan.rows.forEach(function (r) {
+      if (!r.include || !r.cands.length) return;
+      var c = r.cands[r.sel], e = track(c);
+      if (seen[c.id]) { e.count++; } else { e.owned = true; e.count = Math.max(1, e.count); seen[c.id] = 1; }
+      added++;
+    });
+    save(); renderAll(); closeScan(); setStatus("Added " + added + " card" + (added === 1 ? "" : "s") + " to your Pokédex as owned.");
+  });
+
+  // offline app shell when served over the web (not needed inside the Android app)
+  if ("serviceWorker" in navigator && /^https?:$/.test(location.protocol) && !(window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform())) {
+    navigator.serviceWorker.register("sw.js").catch(function () {});
+  }
+
+  // ---------- start ----------
+  renderAll();
+  loadRates().then(function () { renderStats(); return refreshPrices(true); });
+})();
+</script>
+</body>
+</html>
