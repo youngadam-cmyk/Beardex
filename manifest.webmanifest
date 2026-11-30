@@ -1,6 +1,6 @@
 {
-  "name": "Card Pokédex",
-  "short_name": "Card Pokédex",
+  "name": "Béardex",
+  "short_name": "Béardex",
   "description": "Track your Pokémon trading cards, scan binder pages and see their value in GBP.",
   "start_url": "./index.html",
   "scope": "./",
